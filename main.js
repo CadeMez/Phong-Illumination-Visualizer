@@ -2,7 +2,13 @@
 // Renders a sphere lit with the Phong model (ambient + diffuse + specular).
 
 let device, context, pipeline, vertexBuffer, indexBuffer, indexCount, depthTexture;
+let uniformBuffer, bindGroup;
 const canvas = document.getElementById("gpu-canvas");
+
+// Camera parameters
+let camDir = [0, Math.sin(0.3), Math.cos(0.3)];
+let camUp = [0, Math.cos(0.3), -Math.sin(0.3)];
+let camDist = 5;
 
 // Vector helpers
 const vcross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -109,6 +115,54 @@ async function init() {
         format: canvasFormat,
         alphaMode: "premultiplied",
     });
-}
 
-init();
+    depthTexture = device.createTexture({
+        size: [canvas.width, canvas.height, 1],
+        format: "depth24plus",
+        usage: GPUTextureUsage.RENDER_ATTACHMENT,
+    });
+
+    // Basic WGSL shader for initial geometry rendering
+    const shaderCode = `
+    struct Uniforms {
+        mvp : mat4x4f
+    };
+    @group(0) @binding(0) var<uniform> u : Uniforms;
+
+    @vertex
+    fn vs(@location(0) pos: vec3f) -> @builtin(position) vec4f {
+        return u.mvp * vec4f(pos, 1);
+    }
+
+    @fragment
+    fn fs() -> @location(0) vec4f {
+        return vec4f(0.8, 0.2, 0.2, 1.0);
+    }`;
+
+    const module = device.createShaderModule({ code: shaderCode });
+
+    pipeline = device.createRenderPipeline({
+        layout: "auto",
+        vertex: {
+            module: module,
+            entryPoint: "vs",
+            buffers: [{
+                arrayStride: 12,
+                attributes: [{ shaderLocation: 0, offset: 0, format: "float32x3" }],
+            }],
+        },
+        fragment: {
+            module: module,
+            entryPoint: "fs",
+            targets: [{ format: canvasFormat }],
+        },
+        depthStencil: {
+            format: "depth24plus",
+            depthWriteEnabled: true,
+            depthCompare: "less",
+        },
+    });
+
+    const sphere = createSphere(32, 32);
+    const vert = new Float32Array(sphere.vertices);
+    const idx = new Uint1

@@ -10,6 +10,12 @@ let camDir = [0, Math.sin(0.3), Math.cos(0.3)];
 let camUp = [0, Math.cos(0.3), -Math.sin(0.3)];
 let camDist = 5;
 
+// Phong lighting parameters
+// 0 ambient, 1 diffuse, 2 specular, 3 full Phong
+let mode = 3;
+const lightPos = [3, 3, 4], lightColor = [1, 1, 1], objColor = [0.8, 0.2, 0.2];
+let ka = 0.2, kd = 0.8, ks = 0.6, shininess = 32;
+
 // Vector helpers
 const vcross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const vdot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -122,21 +128,58 @@ async function init() {
         usage: GPUTextureUsage.RENDER_ATTACHMENT,
     });
 
-    // Basic WGSL shader for initial geometry rendering
+    // WGSL shader code for vertex and fragment stages
     const shaderCode = `
     struct Uniforms {
-        mvp : mat4x4f
+        mvp : mat4x4f,
+        model : mat4x4f,
+        lightPos : vec4f,
+        camPos : vec4f,
+        lightColor : vec4f,
+        params : vec4f,   // x=ka, y=kd, z=ks, w=shininess
+        mode : vec4f,     // x = 0 ambient, 1 diffuse, 2 specular, 3 phong
+        objColor : vec4f
     };
     @group(0) @binding(0) var<uniform> u : Uniforms;
 
+    struct VSOut {
+        @builtin(position) clip : vec4f,
+        @location(0) worldPos : vec3f,
+        @location(1) normal : vec3f
+    };
+
     @vertex
-    fn vs(@location(0) pos: vec3f) -> @builtin(position) vec4f {
-        return u.mvp * vec4f(pos, 1);
+    fn vs(@location(0) pos: vec3f) -> VSOut {
+        var o : VSOut;
+        // Clip space is for drawing; lighting uses the world-space values below.
+        o.clip = u.mvp * vec4f(pos, 1);
+        o.worldPos = (u.model * vec4f(pos, 1)).xyz;
+        o.normal = (u.model * vec4f(pos, 0)).xyz; // Unit-sphere position is its normal; scale is uniform.
+        return o;
     }
 
     @fragment
-    fn fs() -> @location(0) vec4f {
-        return vec4f(0.8, 0.2, 0.2, 1.0);
+    fn fs(i: VSOut) -> @location(0) vec4f {
+        let N = normalize(i.normal);
+        let L = normalize(u.lightPos.xyz - i.worldPos);
+        let V = normalize(u.camPos.xyz - i.worldPos);
+        let R = reflect(-L, N);
+
+        // Ambient is constant; diffuse uses N dot L and specular uses the reflected light.
+        let nl = max(dot(N, L), 0.0);
+        let ambient  = u.params.x * u.lightColor.rgb * u.objColor.rgb;
+        let diffuse  = u.params.y * nl * u.lightColor.rgb * u.objColor.rgb;
+        var specular = vec3f(0);
+        // Back-facing surfaces should not receive a specular highlight.
+        if (nl > 0.0) {
+            specular = u.params.z * pow(max(dot(R, V), 0.0), u.params.w) * u.lightColor.rgb;
+        }
+
+        var c = ambient + diffuse + specular;
+        if (u.mode.x < 0.5) { c = ambient; }
+        else if (u.mode.x < 1.5) { c = diffuse; }
+        else if (u.mode.x < 2.5) { c = specular; }
+        return vec4f(clamp(c, vec3f(0), vec3f(1)), 1);
     }`;
 
     const module = device.createShaderModule({ code: shaderCode });
@@ -165,4 +208,32 @@ async function init() {
 
     const sphere = createSphere(32, 32);
     const vert = new Float32Array(sphere.vertices);
-    const idx = new Uint1
+    const idx = new Uint16Array(sphere.indices);
+
+    vertexBuffer = device.createBuffer({
+        size: vert.byteLength,
+        usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+    });
+    device.queue.writeBuffer(vertexBuffer, 0, vert);
+
+    indexBuffer = device.createBuffer({
+        size: idx.byteLength,
+        usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
+    });
+    device.queue.writeBuffer(indexBuffer, 0, idx);
+    indexCount = idx.length;
+
+    uniformBuffer = device.createBuffer({
+        size: 224,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    bindGroup = device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: { buffer: uniformBuffer } }],
+    });
+
+    render();
+}
+
+function render() {
+    const proj = perspective(Math.PI / 4, canvas.width / canvas.height, 0.1, 1

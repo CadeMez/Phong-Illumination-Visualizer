@@ -9,6 +9,7 @@ const canvas = document.getElementById("gpu-canvas");
 let camDir = [0, Math.sin(0.3), Math.cos(0.3)];
 let camUp = [0, Math.cos(0.3), -Math.sin(0.3)];
 let camDist = 5;
+let dragging = false, lastX = 0, lastY = 0;
 
 // Phong lighting parameters
 // 0 ambient, 1 diffuse, 2 specular, 3 full Phong
@@ -16,10 +17,15 @@ let mode = 3;
 const lightPos = [3, 3, 4], lightColor = [1, 1, 1], objColor = [0.8, 0.2, 0.2];
 let ka = 0.2, kd = 0.8, ks = 0.6, shininess = 32;
 
-// Vector helpers
+// Rodrigues' rotation formula for rotating a vector v around an axis by a given angle
 const vcross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const vdot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const vnorm = a => { const l = Math.hypot(...a); return a.map(v => v / l); };
+function rotateAround(v, axis, angle) {
+    const c = Math.cos(angle), s = Math.sin(angle), k = vdot(axis, v) * (1 - c);
+    const w = vcross(axis, v);
+    return [0, 1, 2].map(i => v[i] * c + w[i] * s + axis[i] * k);
+}
 
 function perspective(fov, aspect, near, far) {
     const f = 1.0 / Math.tan(fov / 2); // fov is in radians
@@ -236,4 +242,97 @@ async function init() {
 }
 
 function render() {
-    const proj = perspective(Math.PI / 4, canvas.width / canvas.height, 0.1, 1
+    const proj = perspective(Math.PI / 4, canvas.width / canvas.height, 0.1, 100);
+    const eye = camDir.map(v => v * camDist);
+    const view = lookAt(eye, [0, 0, 0], camUp);
+    const model = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+    const data = new Float32Array(56); // Two mat4s and six vec4s, matching Uniforms above.
+    data.set(multiplyMatrices(proj, multiplyMatrices(view, model)), 0);
+    data.set(model, 16);
+    data.set([...lightPos, 1], 32);
+    data.set([...eye, 1], 36);
+    data.set([...lightColor, 1], 40);
+    data.set([ka, kd, ks, shininess], 44);
+    data.set([mode, 0, 0, 0], 48);
+    data.set([...objColor, 1], 52);
+
+    device.queue.writeBuffer(uniformBuffer, 0, data);
+
+    const commandEncoder = device.createCommandEncoder();
+    const passEncoder = commandEncoder.beginRenderPass({
+        colorAttachments: [
+            {
+                view: context.getCurrentTexture().createView(),
+                clearValue: { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
+                loadOp: "clear",
+                storeOp: "store"
+            }
+        ],
+        depthStencilAttachment: {
+            view: depthTexture.createView(),
+            depthClearValue: 1.0,
+            depthLoadOp: "clear",
+            depthStoreOp: "store",
+        }
+    });
+    passEncoder.setPipeline(pipeline);
+    passEncoder.setVertexBuffer(0, vertexBuffer);
+    passEncoder.setIndexBuffer(indexBuffer, "uint16");
+    passEncoder.setBindGroup(0, bindGroup);
+    passEncoder.drawIndexed(indexCount);
+    passEncoder.end();
+    device.queue.submit([commandEncoder.finish()]);
+}
+
+// Handle mouse events for camera control
+canvas.addEventListener("mousedown", e => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+window.addEventListener("mouseup", () => { dragging = false; });
+
+window.addEventListener("mousemove", e => {
+    if (!dragging || !device) return;
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+
+    // Horizontal drag, rotate around the camera's own up axis
+    camDir = rotateAround(camDir, camUp, -dx * 0.005);
+    // Vertical drag, rotate around the camera's right axis (up x dir)
+    const right = vnorm(vcross(camUp, camDir));
+    camDir = rotateAround(camDir, right, -dy * 0.005);
+    camUp = rotateAround(camUp, right, -dy * 0.005);
+
+    // Keep the camera axes perpendicular after each drag.
+    camDir = vnorm(camDir);
+    camUp = vnorm(camUp.map((v, i) => v - vdot(camUp, camDir) * camDir[i]));
+
+    lastX = e.clientX; lastY = e.clientY;
+    render();
+});
+
+canvas.addEventListener("wheel", e => {
+    e.preventDefault();
+    camDist *= Math.exp(e.deltaY * 0.001); // Multiplicative zoom feels even at all distances
+    camDist = Math.max(1.5, Math.min(20, camDist)); // Keep the camera outside the sphere and in the far plane
+    if (device) render();
+}, { passive: false });
+
+// The depth texture must match the resized canvas.
+window.addEventListener("resize", () => {
+    if (!device) return;
+    setCanvasSize(canvas);
+    depthTexture.destroy();
+    depthTexture = device.createTexture({
+        size: [canvas.width, canvas.height, 1],
+        format: "depth24plus",
+        usage: GPUTextureUsage.RENDER_ATTACHMENT,
+    });
+    render();
+});
+
+canvas.addEventListener("dblclick", () => {
+    camDir = [0, Math.sin(0.3), Math.cos(0.3)];
+    camUp = [0, Math.cos(0.3), -Math.sin(0.3)];
+    camDist = 5;
+    render();
+});
+
+init();

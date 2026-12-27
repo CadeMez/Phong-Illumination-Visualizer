@@ -16,6 +16,7 @@ let dragging = false, lastX = 0, lastY = 0;
 let mode = 3;
 const lightPos = [3, 3, 4], lightColor = [1, 1, 1], objColor = [0.8, 0.2, 0.2];
 let ka = 0.2, kd = 0.8, ks = 0.6, shininess = 32;
+const modeNames = ["Ambient", "Diffuse", "Specular", "Phong"];
 
 // Rodrigues' rotation formula for rotating a vector v around an axis by a given angle
 const vcross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -284,6 +285,18 @@ function render() {
     passEncoder.end();
     device.queue.submit([commandEncoder.finish()]);
 }
+
+function setMode(m) {
+    mode = m;
+    document.getElementById("status").textContent = modeNames[m] + " view";
+    const eq = ["I = ka·Ia", "I = kd·(N·L)", "I = ks·(R·V)^n", "I = ka·Ia + kd·(N·L) + ks·(R·V)^n"];
+    document.getElementById("equation").textContent = eq[m];
+    if (device) render();
+}
+document.getElementById("ambient-view-button").onclick = () => setMode(0);
+document.getElementById("diffuse-view-button").onclick = () => setMode(1);
+document.getElementById("specular-view-button").onclick = () => setMode(2);
+document.getElementById("phong-view-button").onclick = () => setMode(3);
 
 // Handle mouse events for camera control
 canvas.addEventListener("mousedown", e => { dragging = true; lastX = e.clientX; lastY = e.clientY; });

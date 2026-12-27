@@ -18,10 +18,53 @@
             width: 100vw;
             height: 100vh;
         }
+
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            width: 220px;
+            background: rgba(49, 22, 56, 0.45);
+            backdrop-filter: blur(4px);
+            padding: 8px;
+            border-radius: 5px;
+            font-size: 12px;
+        }
+
+        #ui h1 {
+            font-size: 15px;
+            margin: 0 0 4px 0;
+        }
+
+        #ui p {
+            margin: 2px 0;
+        }
+
+        #ui button {
+            font-size: 11px;
+            padding: 2px 5px;
+            margin: 1px;
+        }
+
+        button {
+            cursor: pointer;
+            pointer-events: auto;
+        }
     </style>
 </head>
 
 <body>
+    <div id="ui">
+        <h1>Phong Illumination Visualizer</h1>
+        <p>Status: <span id="status">Running</span></p>
+        <div>
+            <p id="equation" style="font-size:13px">I = ka·Ia + kd·(N·L) + ks·(R·V)<sup>n</sup></p>
+            <button id="ambient-view-button">Ambient View</button>
+            <button id="diffuse-view-button">Diffuse View</button>
+            <button id="specular-view-button">Specular View</button>
+            <button id="phong-view-button">Phong Illumination View</button>
+        </div>
+    </div>
     <canvas id="gpu-canvas"></canvas>
     <script src="main.js"></script>
 </body>

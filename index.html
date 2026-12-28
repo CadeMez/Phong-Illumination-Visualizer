@@ -40,6 +40,17 @@
             margin: 2px 0;
         }
 
+        #ui label {
+            display: block;
+            font-size: 12px;
+            margin-top: 2px;
+        }
+
+        #ui input[type=range] {
+            width: 100px;
+            vertical-align: middle;
+        }
+
         #ui button {
             font-size: 11px;
             padding: 2px 5px;
@@ -49,6 +60,17 @@
         button {
             cursor: pointer;
             pointer-events: auto;
+        }
+
+        #ui label {
+            display: block;
+            font-size: 13px;
+            margin-top: 4px;
+        }
+
+        #ui input[type=range] {
+            width: 140px;
+            vertical-align: middle;
         }
     </style>
 </head>
@@ -63,6 +85,23 @@
             <button id="diffuse-view-button">Diffuse View</button>
             <button id="specular-view-button">Specular View</button>
             <button id="phong-view-button">Phong Illumination View</button>
+            <hr>
+            <label>Light X <input type="range" id="lx" min="-8" max="8" step="0.1" value="3"> <span
+                    id="lx-val"></span></label>
+            <label>Light Y <input type="range" id="ly" min="-8" max="8" step="0.1" value="3"> <span
+                    id="ly-val"></span></label>
+            <label>Light Z <input type="range" id="lz" min="-8" max="8" step="0.1" value="4"> <span
+                    id="lz-val"></span></label>
+            <label>Ambient ka <input type="range" id="ka" min="0" max="1" step="0.01" value="0.2"> <span
+                    id="ka-val"></span></label>
+            <label>Diffuse kd <input type="range" id="kd" min="0" max="1" step="0.01" value="0.8"> <span
+                    id="kd-val"></span></label>
+            <label>Specular ks <input type="range" id="ks" min="0" max="1" step="0.01" value="0.6"> <span
+                    id="ks-val"></span></label>
+            <label>Shininess <input type="range" id="shin" min="1" max="256" step="1" value="32"> <span
+                    id="shin-val"></span></label>
+            <label>Light color <input type="color" id="lcolor" value="#ffffff"></label>
+            <label>Object color <input type="color" id="ocolor" value="#cc3333"></label>
         </div>
     </div>
     <canvas id="gpu-canvas"></canvas>

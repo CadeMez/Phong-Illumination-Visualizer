@@ -328,6 +328,40 @@ canvas.addEventListener("wheel", e => {
     if (device) render();
 }, { passive: false });
 
+function bindSlider(id, apply) {
+    const el = document.getElementById(id);
+    const out = document.getElementById(id + "-val");
+    const update = () => {
+        const v = parseFloat(el.value);
+        out.textContent = v;
+        apply(v);
+        if (device) render();
+    };
+    el.addEventListener("input", update);
+    out.textContent = el.value;
+}
+
+bindSlider("lx", v => lightPos[0] = v);
+bindSlider("ly", v => lightPos[1] = v);
+bindSlider("lz", v => lightPos[2] = v);
+bindSlider("ka", v => ka = v);
+bindSlider("kd", v => kd = v);
+bindSlider("ks", v => ks = v);
+bindSlider("shin", v => shininess = v);
+
+// Convert a hex color string to an RGB array with values in [0, 1].
+function hexToRgb(h) {
+    return [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+}
+document.getElementById("lcolor").addEventListener("input", e => {
+    lightColor.splice(0, 3, ...hexToRgb(e.target.value));
+    if (device) render();
+});
+document.getElementById("ocolor").addEventListener("input", e => {
+    objColor.splice(0, 3, ...hexToRgb(e.target.value));
+    if (device) render();
+});
+
 // The depth texture must match the resized canvas.
 window.addEventListener("resize", () => {
     if (!device) return;

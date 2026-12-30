@@ -1,8 +1,9 @@
 // Phong Illumination Visualizer (WebGPU)
 // Renders a sphere lit with the Phong model (ambient + diffuse + specular).
+// Per-pixel lighting in WGSL; trackball camera (drag/scroll); sliders and
+// buttons change the lighting parameters and which term is displayed.
 
 let device, context, pipeline, vertexBuffer, indexBuffer, indexCount, depthTexture;
-let uniformBuffer, bindGroup;
 const canvas = document.getElementById("gpu-canvas");
 
 // Camera parameters
@@ -17,6 +18,18 @@ let mode = 3;
 const lightPos = [3, 3, 4], lightColor = [1, 1, 1], objColor = [0.8, 0.2, 0.2];
 let ka = 0.2, kd = 0.8, ks = 0.6, shininess = 32;
 const modeNames = ["Ambient", "Diffuse", "Specular", "Phong"];
+
+// Sphere layouts for the single and cluster scenes
+const layouts = {
+    single: [{ pos: [0, 0, 0], scale: 1.0 }],
+    cluster: [
+        { pos: [-0.9, -0.5, 0.0], scale: 1.0 },
+        { pos: [0.9, -0.5, 0.0], scale: 1.0 },
+        { pos: [0.0, 1.0, 0.0], scale: 1.0 },
+    ],
+};
+let spheres = layouts.single;
+let objBuffers = [], objBindGroups = [];
 
 // Rodrigues' rotation formula for rotating a vector v around an axis by a given angle
 const vcross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -230,27 +243,28 @@ async function init() {
     device.queue.writeBuffer(indexBuffer, 0, idx);
     indexCount = idx.length;
 
-    uniformBuffer = device.createBuffer({
-        size: 224,
-        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
-    bindGroup = device.createBindGroup({
-        layout: pipeline.getBindGroupLayout(0),
-        entries: [{ binding: 0, resource: { buffer: uniformBuffer } }],
-    });
-
+    for (let i = 0; i < layouts.cluster.length; i++) {
+        const buf = device.createBuffer({
+            size: 224,
+            usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+        });
+        objBuffers.push(buf);
+        objBindGroups.push(device.createBindGroup({
+            layout: pipeline.getBindGroupLayout(0),
+            entries: [{ binding: 0, resource: { buffer: buf } }],
+        }));
+    }
     render();
 }
 
 function render() {
     const proj = perspective(Math.PI / 4, canvas.width / canvas.height, 0.1, 100);
+
+    // Compute the camera's eye position based on its direction and distance
     const eye = camDir.map(v => v * camDist);
     const view = lookAt(eye, [0, 0, 0], camUp);
-    const model = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
     const data = new Float32Array(56); // Two mat4s and six vec4s, matching Uniforms above.
-    data.set(multiplyMatrices(proj, multiplyMatrices(view, model)), 0);
-    data.set(model, 16);
     data.set([...lightPos, 1], 32);
     data.set([...eye, 1], 36);
     data.set([...lightColor, 1], 40);
@@ -258,7 +272,14 @@ function render() {
     data.set([mode, 0, 0, 0], 48);
     data.set([...objColor, 1], 52);
 
-    device.queue.writeBuffer(uniformBuffer, 0, data);
+    // Separate buffers keep each sphere's transforms available to its draw.
+    spheres.forEach((s, i) => {
+        const k = s.scale;
+        const model = [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, s.pos[0], s.pos[1], s.pos[2], 1]; // Column-major: scale diagonal, translation last column.
+        data.set(multiplyMatrices(proj, multiplyMatrices(view, model)), 0);
+        data.set(model, 16);
+        device.queue.writeBuffer(objBuffers[i], 0, data);
+    });
 
     const commandEncoder = device.createCommandEncoder();
     const passEncoder = commandEncoder.beginRenderPass({
@@ -280,8 +301,10 @@ function render() {
     passEncoder.setPipeline(pipeline);
     passEncoder.setVertexBuffer(0, vertexBuffer);
     passEncoder.setIndexBuffer(indexBuffer, "uint16");
-    passEncoder.setBindGroup(0, bindGroup);
-    passEncoder.drawIndexed(indexCount);
+    for (let i = 0; i < spheres.length; i++) {
+        passEncoder.setBindGroup(0, objBindGroups[i]);
+        passEncoder.drawIndexed(indexCount);
+    }
     passEncoder.end();
     device.queue.submit([commandEncoder.finish()]);
 }
@@ -381,5 +404,12 @@ canvas.addEventListener("dblclick", () => {
     camDist = 5;
     render();
 });
+
+function setScene(name) {
+    spheres = layouts[name];
+    if (device) render();
+}
+document.getElementById("single-button").onclick = () => setScene("single");
+document.getElementById("cluster-button").onclick = () => setScene("cluster");
 
 init();
